@@ -36,9 +36,10 @@ The projects reference the BepInEx core assemblies and the generated interop ass
 
 - **[BetterTeamUpgrades](https://github.com/W1ll-Gale/BetterTeamUpgrades)** by **MrBytesized** (W1ll-Gale), a mod for R.E.P.O. TeamUpgrades follows its design: host-only authority, per-upgrade share toggles, share and late-join chances, and late-join syncing.
 - **[Minimap](https://thunderstore.io/c/repo/p/dig/Minimap/)** by **dig**, a mod for R.E.P.O. It inspired the corner minimap and zoom controls in InvokyrRoomMap.
+- **[InvokyrMMap](https://www.nexusmods.com/invokyr/mods/25)** by **xmmya**, a room map mod for Invokyr, used as a reference for InvokyrRoomMap.
 - **TeamUpgrades 1.0.0**, the earlier Invokyr version that TeamUpgrades 2.0.0 replaces. It kept the same plugin id and config keys, so existing configs carry over.
 
-No code was copied from the R.E.P.O. mods. They target a different game (Unity Mono, Photon networking), so their ideas were rewritten for Invokyr (IL2CPP, Mirror networking).
+No code was copied from these mods. They target a different game (Unity Mono, Photon networking), so their ideas were rewritten for Invokyr (IL2CPP, Mirror networking).
 
 ### How they were built
 

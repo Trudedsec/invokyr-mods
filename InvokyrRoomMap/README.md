@@ -45,4 +45,5 @@ Every monster type seen is written to `BepInEx/LogOutput.log` once, which helps 
 ## Credits
 
 - Inspired by **[Minimap](https://thunderstore.io/c/repo/p/dig/Minimap/)** by **dig** for R.E.P.O. Written separately for Invokyr. No code was copied.
+- **[InvokyrMMap](https://www.nexusmods.com/invokyr/mods/25)** by **xmmya**, an existing Invokyr room map, used as a reference.
 - Built on **BepInEx 6 (IL2CPP)** and **Il2CppInterop**. The game's level, room, player and monster classes were studied with **ILSpy** in the generated interop assemblies.
