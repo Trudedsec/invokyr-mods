@@ -14,7 +14,9 @@ BepInEx (IL2CPP) mods for **Invokyr**.
 
 ## Installing
 
-Copy each mod's `.dll` into `Invokyr/BepInEx/plugins/<ModName>/` and start the game. Settings are written to `BepInEx/config/` on first launch.
+Download the mod zips from the **[latest release](https://github.com/Trudedsec/invokyr-mods/releases/latest)** and extract them into the Invokyr game folder (the one with `Invokyr.exe`). Each DLL lands in `BepInEx/plugins/<ModName>/`. Start the game, and settings are written to `BepInEx/config/` on first launch.
+
+You only need to build from source if you want to change the mods.
 
 ## Building
 
