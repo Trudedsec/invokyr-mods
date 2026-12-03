@@ -41,3 +41,8 @@ A minimap and full level map for Invokyr. Rooms are revealed as you explore, tea
 | 3 Tracking | `DebugLog` | `false` | Log tracking details. |
 
 Every monster type seen is written to `BepInEx/LogOutput.log` once, which helps when filling in `MimicTypes` or the ignore lists.
+
+## Credits
+
+- Inspired by **[Minimap](https://thunderstore.io/c/repo/p/dig/Minimap/)** by **dig** for R.E.P.O. Written separately for Invokyr. No code was copied.
+- Built on **BepInEx 6 (IL2CPP)** and **Il2CppInterop**. The game's level, room, player and monster classes were studied with **ILSpy** in the generated interop assemblies.

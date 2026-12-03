@@ -58,4 +58,11 @@ Changes reach every player and are saved with the run.
 
 ## Credits
 
-Inspired by [BetterTeamUpgrades](https://github.com/W1ll-Gale/BetterTeamUpgrades) for R.E.P.O.
+- Design based on **[BetterTeamUpgrades](https://github.com/W1ll-Gale/BetterTeamUpgrades)** by **MrBytesized** (W1ll-Gale) for R.E.P.O.: host-only sharing, per-upgrade toggles, share and late-join chances. Rewritten from scratch for Invokyr. No code was copied.
+- Replaces **TeamUpgrades 1.0.0**, the earlier Invokyr version (same plugin id and config keys).
+
+### How it works and was built
+
+- Built on **BepInEx 6 (IL2CPP)**, **Il2CppInterop** and **HarmonyX**.
+- The game's upgrade system was studied with **ILSpy** in the generated interop assemblies. Each character's upgrades live in Mirror `SyncList`s on `CharacterUpgradesManager`, which the server changes and syncs to clients. That is why only the host needs the mod.
+- Hooks: `SrvAddUpgradeToPlayerCharacter` (sharing), `SrvApplySave` (save sync) and `SrvOnEntityLinkedToPlayerCharacter` (join sync). All changes go through the game's own server methods.
