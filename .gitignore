@@ -1,0 +1,9 @@
+bin/
+obj/
+*.user
+.vs/
+.vscode/
+
+# Not part of this repo
+MrBytesized-BetterTeamUpgrades-*/
+TeamUpgrades/original-1.0.0/
