@@ -22,6 +22,7 @@ internal sealed class LevelMap
         public Rect Rect;
         public float YMin, YMax;
         public float Area;
+        public List<int> NeighbourIds; // from the game's room graph (Room.NeighbourRooms); may be empty
     }
 
     internal Texture2D Tex;
@@ -31,6 +32,7 @@ internal sealed class LevelMap
     internal float Grid = 10f;
     internal Rect KnownRect;
     internal string FloorSource = "none";
+    internal string AdjSource = "none";
 
     internal bool Ready => Tex != null && Count > 0;
 
@@ -44,6 +46,7 @@ internal sealed class LevelMap
     private bool _dirty;
     private float _nextApply;
     private long _sig;
+    private int _builtTris = -1; // navmesh triangle count the floor was rasterised from
     private bool _lastReveal;
 
     // raycast fallback scanning
@@ -64,29 +67,145 @@ internal sealed class LevelMap
         _exploredIds.Clear();
         _idToIdx.Clear();
         _sig = 0;
+        _builtTris = -1;
         _current = -1;
         _scanning = false;
     }
 
     // ---------- building ----------
 
+    /// <summary>
+    /// Rebuilds when the level changes. Levels stream in over several seconds: rooms spawn stacked,
+    /// get moved into place, and the navmesh is filled in after them. So the map rebuilds when
+    /// the room set, any room's position/size, the room graph, or the navmesh changes noticeably.
+    /// Exploration is kept by room id across rebuilds.
+    /// </summary>
     internal bool RefreshIfChanged()
     {
         var rooms = CollectRooms();
         long sig = rooms.Count;
         foreach (var r in rooms)
+        {
             sig = sig * 31 + r.Id * 7919L + r.Bounds.Count;
-        if (sig == _sig) return false;
+            sig = sig * 31 + r.NeighbourIds.Count;
+            foreach (var b in r.Bounds)
+            {
+                // quantised to 0.5 m so float noise does not trigger rebuilds
+                sig = sig * 31 + Mathf.RoundToInt(b.center.x * 2f);
+                sig = sig * 31 + Mathf.RoundToInt(b.center.z * 2f);
+                sig = sig * 31 + Mathf.RoundToInt(b.center.y * 2f);
+                sig = sig * 31 + Mathf.RoundToInt(b.size.x * 2f) * 131 + Mathf.RoundToInt(b.size.z * 2f);
+            }
+        }
 
-        bool anyShared = false;
-        foreach (var r in rooms)
-            if (_idToIdx.ContainsKey(r.Id)) { anyShared = true; break; }
-        if (!anyShared) _exploredIds.Clear();
+        var nav = ReadNavMesh();
+        int tris = nav.Idx != null ? nav.Idx.Length / 3 : 0;
+        bool roomsChanged = sig != _sig;
+        bool navChanged = NavMeshChanged(tris);
+        if (!roomsChanged && !navChanged) return false;
+
+        if (roomsChanged)
+        {
+            bool anyShared = false;
+            foreach (var r in rooms)
+                if (_idToIdx.ContainsKey(r.Id)) { anyShared = true; break; }
+            if (!anyShared) _exploredIds.Clear();
+        }
 
         _sig = sig;
-        Build(rooms);
-        Plugin.L.LogInfo($"Map built: {Count} rooms, {W}x{H} px @ {Mpp:F2} m/px, grid {Grid:F1} m, floor from {FloorSource}");
+        Build(rooms, nav);
+        string why = roomsChanged ? (navChanged ? "rooms+navmesh" : "rooms") : "navmesh";
+        Plugin.L.LogInfo($"Map built ({why} changed): {Count} rooms, {W}x{H} px @ {Mpp:F2} m/px, grid {Grid:F1} m, floor from {FloorSource}, neighbours from {AdjSource}");
         return true;
+    }
+
+    /// <summary>
+    /// Navmesh counts as changed when it appears, disappears, or its triangle count moves by more
+    /// than 15%. Small changes (doors carving the navmesh as they open/close) are ignored so the
+    /// map does not flicker.
+    /// </summary>
+    private bool NavMeshChanged(int tris)
+    {
+        if (_builtTris < 0) return false; // nothing built yet; the room check handles the first build
+        if ((tris > 0) != (_builtTris > 0)) return true;
+        if (tris == 0) return false;
+        return Mathf.Abs(tris - _builtTris) > Mathf.Max(8, _builtTris * 0.15f);
+    }
+
+    private struct NavData
+    {
+        public Vector3[] Verts;
+        public int[] Idx;
+    }
+
+    private static NavData ReadNavMesh()
+    {
+        try
+        {
+            var tri = NavMesh.CalculateTriangulation();
+            if (tri == null || tri.vertices == null || tri.indices == null) return default;
+            var d = new NavData { Verts = tri.vertices.ToArray(), Idx = tri.indices.ToArray() };
+            if (d.Verts.Length == 0 || d.Idx.Length < 3) return default;
+            return d;
+        }
+        catch (Exception e)
+        {
+            if (!_navWarned) { _navWarned = true; Plugin.L.LogWarning("NavMesh triangulation unavailable: " + e.Message); }
+            return default;
+        }
+    }
+    private static bool _navWarned;
+
+    /// <summary>
+    /// Room footprint. Prefers the live trigger colliders: Room.roomBounds is a cache the game only
+    /// refreshes at certain points, so it can still hold the pre-placement position.
+    /// A disabled collider (culled room) reports empty bounds, so the cache is used then.
+    /// </summary>
+    private static void ReadBounds(Room room, List<Bounds> into)
+    {
+        try
+        {
+            var trig = room.roomTriggers;
+            if (trig != null)
+                for (int i = 0; i < trig.Count; i++)
+                {
+                    var c = trig[i];
+                    if (c == null || !c.enabled || !c.gameObject.activeInHierarchy) continue;
+                    var b = c.bounds;
+                    if (b.size.x >= 0.5f && b.size.z >= 0.5f) into.Add(b);
+                }
+        }
+        catch { into.Clear(); }
+        if (into.Count > 0) return;
+
+        try
+        {
+            var rb = room.roomBounds;
+            if (rb != null) for (int i = 0; i < rb.Count; i++) into.Add(rb[i]);
+        }
+        catch { }
+    }
+
+    private static List<int> ReadNeighbours(Room room)
+    {
+        var ids = new List<int>();
+        try
+        {
+            var list = room.NeighbourRooms;
+            if (list == null) return ids;
+            for (int i = 0; i < list.Count; i++)
+            {
+                try
+                {
+                    var n = list[i];
+                    var other = n?.room;
+                    if (other != null) ids.Add(other.GetInstanceID());
+                }
+                catch { }
+            }
+        }
+        catch { }
+        return ids;
     }
 
     private static List<RoomInfo> CollectRooms()
@@ -110,25 +229,9 @@ internal sealed class LevelMap
             var info = new RoomInfo { Bounds = new List<Bounds>() };
             try { info.Id = room.GetInstanceID(); } catch { continue; }
 
-            try
-            {
-                var rb = room.roomBounds;
-                if (rb != null) for (int i = 0; i < rb.Count; i++) info.Bounds.Add(rb[i]);
-            }
-            catch { }
-            if (info.Bounds.Count == 0)
-            {
-                try
-                {
-                    var trig = room.roomTriggers;
-                    if (trig != null)
-                        for (int i = 0; i < trig.Count; i++)
-                            if (trig[i] != null) info.Bounds.Add(trig[i].bounds);
-                }
-                catch { }
-            }
-
+            ReadBounds(room, info.Bounds);
             info.Bounds.RemoveAll(b => b.size.x < 0.5f || b.size.z < 0.5f);
+            info.NeighbourIds = ReadNeighbours(room);
             if (info.Bounds.Count == 0) continue;
 
             float x0 = float.MaxValue, z0 = float.MaxValue, x1 = float.MinValue, z1 = float.MinValue;
@@ -145,11 +248,13 @@ internal sealed class LevelMap
             result.Add(info);
         }
 
-        result.Sort((a, b) => b.Area.CompareTo(a.Area));
+        // Largest first, so smaller rooms painted later win where boxes overlap. Id breaks ties so
+        // the order (and with it the signature) is stable between checks.
+        result.Sort((a, b) => { int c = b.Area.CompareTo(a.Area); return c != 0 ? c : a.Id.CompareTo(b.Id); });
         return result;
     }
 
-    private void Build(List<RoomInfo> rooms)
+    private void Build(List<RoomInfo> rooms, NavData nav)
     {
         Count = rooms.Count;
         _rooms = rooms.ToArray();
@@ -198,11 +303,7 @@ internal sealed class LevelMap
         sides.Sort();
         Grid = Mathf.Max(3f, sides[sides.Count / 2]);
 
-        _adj = new List<int>[Count];
-        for (int i = 0; i < Count; i++) _adj[i] = new List<int>();
-        for (int a = 0; a < Count; a++)
-            for (int b = a + 1; b < Count; b++)
-                if (SharesWall(_rooms[a], _rooms[b])) { _adj[a].Add(b); _adj[b].Add(a); }
+        BuildAdjacency();
 
         _explored = new bool[Count];
         _known = new bool[Count];
@@ -212,10 +313,11 @@ internal sealed class LevelMap
 
         // ---- floor shape ----
         _floor = new bool[W * H];
-        int tris = RasteriseNavMesh();
+        _builtTris = nav.Idx != null ? nav.Idx.Length / 3 : 0;
+        int tris = RasteriseNavMesh(nav);
         if (tris > 0)
         {
-            FloorSource = $"navmesh ({tris} triangles)";
+            FloorSource = $"navmesh ({tris}/{_builtTris} triangles)";
         }
         else
         {
@@ -249,23 +351,11 @@ internal sealed class LevelMap
         pz1 = Mathf.Clamp(Mathf.CeilToInt((b.max.z - MinZ) / Mpp) - 1, 0, H - 1);
     }
 
-    private int RasteriseNavMesh()
+    private int RasteriseNavMesh(NavData nav)
     {
-        Vector3[] verts;
-        int[] idx;
-        try
-        {
-            var tri = NavMesh.CalculateTriangulation();
-            if (tri == null || tri.vertices == null || tri.indices == null) return 0;
-            verts = tri.vertices.ToArray();
-            idx = tri.indices.ToArray();
-        }
-        catch (Exception e)
-        {
-            Plugin.L.LogWarning("NavMesh triangulation unavailable: " + e.Message);
-            return 0;
-        }
-        if (verts.Length == 0 || idx.Length < 3) return 0;
+        var verts = nav.Verts;
+        var idx = nav.Idx;
+        if (verts == null || idx == null) return 0;
 
         int used = 0;
         for (int t = 0; t + 2 < idx.Length; t += 3)
@@ -273,7 +363,6 @@ internal sealed class LevelMap
             int ia = idx[t], ib = idx[t + 1], ic = idx[t + 2];
             if ((uint)ia >= verts.Length || (uint)ib >= verts.Length || (uint)ic >= verts.Length) continue;
             Vector3 a = verts[ia], b = verts[ib], c = verts[ic];
-            float ty = (a.y + b.y + c.y) / 3f;
 
             float ax = (a.x - MinX) / Mpp, az = (a.z - MinZ) / Mpp;
             float bx = (b.x - MinX) / Mpp, bz = (b.z - MinZ) / Mpp;
@@ -304,7 +393,11 @@ internal sealed class LevelMap
                     if (!inside) continue;
                     int i = z * W + x;
                     int room = _pix[i];
-                    if (room < 0 || !YOk(room, ty)) continue;
+                    if (room < 0) continue;
+                    // height of the navmesh at this pixel (barycentric), so ramps and stairs are not
+                    // rejected by a room's height range the way the triangle's average height was
+                    float py = (w1 * a.y + w2 * b.y + w0 * c.y) / area;
+                    if (!YOk(room, Mathf.Clamp(py, Mathf.Min(a.y, Mathf.Min(b.y, c.y)), Mathf.Max(a.y, Mathf.Max(b.y, c.y))))) continue;
                     _floor[i] = true;
                     any = true;
                 }
@@ -389,12 +482,51 @@ internal sealed class LevelMap
         }
     }
 
+    /// <summary>
+    /// Which rooms are next to which. Uses the game's own room graph (rooms joined by doors) when the
+    /// client has it; it is replicated a little after the rooms spawn, and its size is part of the
+    /// rebuild signature, so the map switches over once it arrives. Until then, rooms whose boxes
+    /// touch are treated as neighbours.
+    /// </summary>
+    private void BuildAdjacency()
+    {
+        _adj = new List<int>[Count];
+        for (int i = 0; i < Count; i++) _adj[i] = new List<int>();
+
+        int links = 0;
+        for (int a = 0; a < Count; a++)
+        {
+            var ids = _rooms[a].NeighbourIds;
+            if (ids == null) continue;
+            foreach (int id in ids)
+            {
+                if (!_idToIdx.TryGetValue(id, out int b) || b == a) continue;
+                if (!_adj[a].Contains(b)) { _adj[a].Add(b); links++; }
+                if (!_adj[b].Contains(a)) _adj[b].Add(a);
+            }
+        }
+        if (links > 0) { AdjSource = "game room graph"; return; }
+
+        AdjSource = "touching boxes";
+        for (int a = 0; a < Count; a++)
+            for (int b = a + 1; b < Count; b++)
+                if (SharesWall(_rooms[a], _rooms[b])) { _adj[a].Add(b); _adj[b].Add(a); }
+    }
+
+    /// <summary>Two rooms touch along a wall (at least 1 m of shared edge). Checked per bounds box,
+    /// not on each room's overall rectangle, so L-shaped rooms do not pick up false neighbours.</summary>
     private static bool SharesWall(RoomInfo a, RoomInfo b)
     {
         if (!YOverlap(a, b)) return false;
-        float ox = Mathf.Min(a.Rect.xMax, b.Rect.xMax) - Mathf.Max(a.Rect.xMin, b.Rect.xMin);
-        float oz = Mathf.Min(a.Rect.yMax, b.Rect.yMax) - Mathf.Max(a.Rect.yMin, b.Rect.yMin);
-        return (ox > -0.75f && oz >= 1f) || (oz > -0.75f && ox >= 1f);
+        foreach (var ba in a.Bounds)
+            foreach (var bb in b.Bounds)
+            {
+                if (Mathf.Min(ba.max.y, bb.max.y) - Mathf.Max(ba.min.y, bb.min.y) <= -1.5f) continue;
+                float ox = Mathf.Min(ba.max.x, bb.max.x) - Mathf.Max(ba.min.x, bb.min.x);
+                float oz = Mathf.Min(ba.max.z, bb.max.z) - Mathf.Max(ba.min.z, bb.min.z);
+                if ((ox > -0.75f && oz >= 1f) || (oz > -0.75f && ox >= 1f)) return true;
+            }
+        return false;
     }
 
     private static bool YOverlap(RoomInfo a, RoomInfo b)
@@ -402,9 +534,21 @@ internal sealed class LevelMap
 
     // ---------- queries ----------
 
-    internal int RoomAt(Vector3 pos, Entity fallback = null)
+    /// <param name="entity">If given, the game's own (network-synced) currentRoom is trusted first.
+    /// The pixel lookup alone flickers between rooms in doorways where room boxes overlap.</param>
+    internal int RoomAt(Vector3 pos, Entity entity = null)
     {
         if (Count == 0) return -1;
+        if (entity != null)
+        {
+            try
+            {
+                var room = entity.currentRoom;
+                if (room != null && _idToIdx.TryGetValue(room.GetInstanceID(), out int idx)) return idx;
+            }
+            catch { }
+        }
+
         int px = Mathf.FloorToInt((pos.x - MinX) / Mpp);
         int pz = Mathf.FloorToInt((pos.z - MinZ) / Mpp);
         if (px >= 0 && pz >= 0 && px < W && pz < H)
@@ -419,16 +563,6 @@ internal sealed class LevelMap
             foreach (var b in _rooms[i].Bounds)
                 if (pos.x >= b.min.x - 0.6f && pos.x <= b.max.x + 0.6f && pos.z >= b.min.z - 0.6f && pos.z <= b.max.z + 0.6f)
                     return i;
-        }
-
-        if (fallback != null)
-        {
-            try
-            {
-                var room = fallback.currentRoom;
-                if (room != null && _idToIdx.TryGetValue(room.GetInstanceID(), out int idx)) return idx;
-            }
-            catch { }
         }
         return -1;
     }
