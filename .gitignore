@@ -7,3 +7,6 @@ obj/
 # Not part of this repo
 MrBytesized-BetterTeamUpgrades-*/
 TeamUpgrades/original-1.0.0/
+
+# Release zips (uploaded to GitHub releases, not committed)
+dist/

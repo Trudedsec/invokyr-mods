@@ -1,54 +1,42 @@
 # Invokyr Mods
 
-BepInEx (IL2CPP) mods for **Invokyr**.
+BepInEx mods for Invokyr.
 
-| Mod | What it does |
-| --- | --- |
-| [TeamUpgrades](TeamUpgrades/) | Shared team upgrades, late-join syncing and an in-game panel for the host to manage everyone's upgrades. Host only. |
-| [InvokyrRoomMap](InvokyrRoomMap/) | Minimap and full level map that reveals rooms as you explore and shows enemies you can hear. |
+| Mod | Version | Description | Download |
+| --- | --- | --- | --- |
+| [Team Upgrades](TeamUpgrades/) | 2.0.0 | Upgrades bought by one player are shared with the team. Host only. | [TeamUpgrades.zip](https://github.com/Trudedsec/invokyr-mods/releases/latest/download/TeamUpgrades.zip) |
+| [Room Map](InvokyrRoomMap/) | 0.2.0 | Minimap and full map. Rooms show up as you explore, and enemies show when you can hear them. | [InvokyrRoomMap.zip](https://github.com/Trudedsec/invokyr-mods/releases/latest/download/InvokyrRoomMap.zip) |
+| [Treasure Map](InvokyrTreasureMap/) | 0.1.0 | Optional add-on for Room Map. Treasure you spot gets marked on the map. | [InvokyrTreasureMap.zip](https://github.com/Trudedsec/invokyr-mods/releases/latest/download/InvokyrTreasureMap.zip) |
 
-## Requirements
-
-- Invokyr
-- [BepInEx 6 (Unity IL2CPP)](https://builds.bepinex.dev/projects/bepinex_be), run the game once so it generates `BepInEx/interop`
+Treasure Map is a separate download. Room Map works fine without it. Install it only if you want treasure on your map.
 
 ## Installing
 
-Download the mod zips from the **[latest release](https://github.com/Trudedsec/invokyr-mods/releases/latest)** and extract them into the Invokyr game folder (the one with `Invokyr.exe`). Each DLL lands in `BepInEx/plugins/<ModName>/`. Start the game, and settings are written to `BepInEx/config/` on first launch.
+1. Install [BepInEx 6 for Unity IL2CPP](https://builds.bepinex.dev/projects/bepinex_be) and start the game once so it can set itself up.
+2. Download the zip for each mod you want from the [latest release](https://github.com/Trudedsec/invokyr-mods/releases/latest).
+3. Extract it into the Invokyr folder (the one with `Invokyr.exe`). The mod ends up in `BepInEx/plugins/<ModName>/`.
+4. Start the game. Each mod writes its settings file to `BepInEx/config/` the first time it runs.
 
-You only need to build from source if you want to change the mods.
+## Building from source
 
-## Building
+You need the .NET SDK (6.0 or newer). The projects look for the game in `C:\Program Files (x86)\Steam\steamapps\common\Invokyr`. If yours is somewhere else, pass `GameDir`:
 
-Needs the .NET SDK (6.0 or newer).
+```sh
+dotnet build TeamUpgrades -c Release -p:GameDir="D:\Path\To\Invokyr"
+dotnet build InvokyrRoomMap -c Release -p:GameDir="D:\Path\To\Invokyr"
+dotnet build InvokyrTreasureMap -c Release -p:GameDir="D:\Path\To\Invokyr"
+```
 
-1. Each `.csproj` points at the game folder through the `GameDir` property (default: `C:\Program Files (x86)\Steam\steamapps\common\Invokyr`). Change it if your game is elsewhere, or pass it on the command line.
-2. Build:
-
-   ```sh
-   dotnet build TeamUpgrades -c Release -p:GameDir="D:\Path\To\Invokyr"
-   dotnet build InvokyrRoomMap -c Release -p:GameDir="D:\Path\To\Invokyr"
-   ```
-
-The projects reference the BepInEx core assemblies and the generated interop assemblies from `GameDir`, and copy the built DLL into a plugins folder after each build.
+Each build copies the DLL into the game's `BepInEx/plugins` folder. Building Treasure Map builds Room Map too, since it depends on it.
 
 ## Credits
 
-### Original mods these are based on
+- [BetterTeamUpgrades](https://github.com/W1ll-Gale/BetterTeamUpgrades) by MrBytesized (R.E.P.O.), the idea behind Team Upgrades.
+- [Minimap](https://thunderstore.io/c/repo/p/dig/Minimap/) by dig (R.E.P.O.), the idea behind the Room Map minimap.
+- [InvokyrMMap](https://www.nexusmods.com/invokyr/mods/25) by xmmya, an earlier Invokyr room map used as a reference.
 
-- **[BetterTeamUpgrades](https://github.com/W1ll-Gale/BetterTeamUpgrades)** by **MrBytesized** (W1ll-Gale), a mod for R.E.P.O. TeamUpgrades follows its design: host-only authority, per-upgrade share toggles, share and late-join chances, and late-join syncing.
-- **[Minimap](https://thunderstore.io/c/repo/p/dig/Minimap/)** by **dig**, a mod for R.E.P.O. It inspired the corner minimap and zoom controls in InvokyrRoomMap.
-- **[InvokyrMMap](https://www.nexusmods.com/invokyr/mods/25)** by **xmmya**, a room map mod for Invokyr, used as a reference for InvokyrRoomMap.
-- **TeamUpgrades 1.0.0**, the earlier Invokyr version that TeamUpgrades 2.0.0 replaces. It kept the same plugin id and config keys, so existing configs carry over.
+These were used for ideas only. The mods here were written for Invokyr from scratch.
 
-No code was copied from these mods. They target a different game (Unity Mono, Photon networking), so their ideas were rewritten for Invokyr (IL2CPP, Mirror networking).
+Built with [BepInEx 6](https://github.com/BepInEx/BepInEx), [Il2CppInterop](https://github.com/BepInEx/Il2CppInterop), [HarmonyX](https://github.com/BepInEx/HarmonyX) and [ILSpy](https://github.com/icsharpcode/ILSpy).
 
-### How they were built
-
-- **[BepInEx 6](https://github.com/BepInEx/BepInEx)** (Unity IL2CPP build) loads the plugins.
-- **[Il2CppInterop](https://github.com/BepInEx/Il2CppInterop)** and **[Cpp2IL](https://github.com/SamboyCoding/Cpp2IL)** (bundled with BepInEx) generate the managed interop assemblies the projects compile against.
-- **[HarmonyX](https://github.com/BepInEx/HarmonyX)** patches the game's methods.
-- **[ILSpy](https://github.com/icsharpcode/ILSpy)** (`ilspycmd`) was used to read the game's interop assemblies and study the reference mods. That is how the game's upgrade system (`CharacterUpgradesManager`, per-character Mirror `SyncList`s) and its player classes were mapped out.
-- Built with the .NET SDK, targeting .NET 6.
-
-Invokyr and its assets belong to their developers. This project is unofficial and not affiliated with them.
+Invokyr belongs to its developers. These mods are unofficial.

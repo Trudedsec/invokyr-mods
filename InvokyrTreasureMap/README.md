@@ -1,0 +1,40 @@
+# Treasure Map
+
+Version 0.1.0 · [Download](https://github.com/Trudedsec/invokyr-mods/releases/latest/download/InvokyrTreasureMap.zip) · [All mods](../README.md)
+
+An optional add-on for [Room Map](../InvokyrRoomMap/). Treasure you or your teammates spot gets marked on the map, so you can come back for whatever you left behind.
+
+Needs Room Map 0.2.0 or newer. Without Room Map it won't load.
+
+## Features
+
+- Treasure dice, loose treasure and unopened dice boxes get a gold marker with a ping the first time someone sees them.
+- It only counts if you can actually see it: in view, close enough, and not behind a wall. Whatever's in front of your teammates counts too.
+- The marker stays where the treasure was last seen. It goes away when someone picks the treasure up or opens the box, or when you look at the spot and the dice has wandered off.
+- Your view cone is drawn on the map so you can see what you're looking at and how far you can spot treasure.
+
+## Installing
+
+1. Install [Room Map](../InvokyrRoomMap/) first.
+2. Extract `InvokyrTreasureMap.zip` into the Invokyr folder. The DLL goes in `BepInEx/plugins/InvokyrTreasureMap/`.
+
+To remove it, delete that folder. Room Map keeps working as before.
+
+## Settings
+
+`BepInEx/config/local.invokyr.treasuremap.cfg`
+
+| Section | Setting | Default | What it does |
+| --- | --- | --- | --- |
+| 1 Treasure | `TreasurePings` | `true` | Mark treasure once it's been seen. |
+| 1 Treasure | `SightDistance` | `25` | How far away (metres) treasure can be spotted. Also the length of the view cone. |
+| 1 Treasure | `TeammateSightings` | `true` | Treasure in front of teammates gets marked too. |
+| 1 Treasure | `TreasureItemTypes` | `ScoreTool,DiceTool` | Item types that count as treasure when lying on the floor. |
+| 1 Treasure | `ShowDiceBoxes` | `true` | Mark unopened dice boxes. |
+| 2 Display | `ShowViewCone` | `true` | Draw your view cone on the map. |
+| 2 Display | `EdgePointers` | `false` | Show treasure outside the minimap as arrows on its edge. |
+| 2 Display | `DebugLog` | `false` | Write treasure tracking details to the log. |
+
+Each item type the mod sees is written once to `BepInEx/LogOutput.log` as `Item seen: ...`. Use those names to change `TreasureItemTypes`.
+
+Everything runs on your own game, and nothing is sent to other players. Teammates who also have the add-on see the same treasure, as long as one of you spotted it.
