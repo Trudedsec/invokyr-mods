@@ -45,6 +45,7 @@ public class MapController : MonoBehaviour
         PlayerEntity me = null;
         try { me = EntityManager.Me; } catch { }
 
+        RoomMapApi.MapVisible = false;
         if (!InGameplay() || me == null)
         {
             HideAll();
@@ -88,6 +89,14 @@ public class MapController : MonoBehaviour
 
         float opacity = Cfg.Opacity.Value;
         bool big = Hotkey.Held(Cfg.BigMapKey.Value);
+        if (!big && !Cfg.MiniEnabled.Value)
+        {
+            _mini.SetVisible(false);
+            _big.SetVisible(false);
+            return;
+        }
+        RoomMapApi.MapVisible = true;
+        var addons = RoomMapApi.Collect();
 
         if (big)
         {
@@ -104,7 +113,7 @@ public class MapController : MonoBehaviour
             float extent = Mathf.Max(x1 - x0, z1 - z0) + 6f;
             float scale = Mathf.Clamp((size - 20f) / extent, 0.75f, 20f);
             var centre = new Vector2((x0 + x1) * 0.5f, (z0 + z1) * 0.5f);
-            _big.Draw(_map, centre, 0f, scale, mePos, yaw, _tracker.Markers);
+            _big.Draw(_map, centre, 0f, scale, mePos, yaw, _tracker.Markers, addons, isMini: false);
         }
         else
         {
@@ -119,7 +128,7 @@ public class MapController : MonoBehaviour
             const float margin = 14f;
             _mini.Layout(new Vector2(Screen.width - margin - size * 0.5f, Screen.height - margin - size * 0.5f), size, opacity);
             float rot = Cfg.RotateWithPlayer.Value ? yaw : 0f;
-            _mini.Draw(_map, new Vector2(mePos.x, mePos.z), rot, Cfg.MiniZoom.Value, mePos, yaw, _tracker.Markers);
+            _mini.Draw(_map, new Vector2(mePos.x, mePos.z), rot, Cfg.MiniZoom.Value, mePos, yaw, _tracker.Markers, addons, isMini: true);
         }
     }
 

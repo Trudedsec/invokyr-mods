@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>InvokyrTreasureMap</AssemblyName>
+    <RootNamespace>InvokyrTreasureMap</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <NoWarn>$(NoWarn);CS0618;MSB3277;NU1903</NoWarn>
+    <GameDir>C:\Program Files (x86)\Steam\steamapps\common\Invokyr</GameDir>
+    <PluginOutDir>$(GameDir)\BepInEx\plugins\InvokyrTreasureMap</PluginOutDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Addon for InvokyrRoomMap: compiled against its RoomMapApi, not shipped with it -->
+    <ProjectReference Include="..\InvokyrRoomMap\InvokyrRoomMap.csproj" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="$(GameDir)\BepInEx\core\BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(GameDir)\BepInEx\core\BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="$(GameDir)\BepInEx\core\BepInEx.Unity.Common.dll" Private="false" />
+    <Reference Include="$(GameDir)\BepInEx\core\Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(GameDir)\BepInEx\core\Il2CppInterop.Common.dll" Private="false" />
+    <InteropDll Include="$(GameDir)\BepInEx\interop\*.dll" />
+    <Reference Include="@(InteropDll)" Private="false" />
+  </ItemGroup>
+
+  <Target Name="CopyToGame" AfterTargets="Build">
+    <MakeDir Directories="$(PluginOutDir)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(PluginOutDir)" ContinueOnError="true" />
+  </Target>
+
+</Project>

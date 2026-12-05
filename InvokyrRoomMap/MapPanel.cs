@@ -85,7 +85,10 @@ internal sealed class MapPanel
     /// <param name="centre">World XZ shown at the panel centre.</param>
     /// <param name="rotDeg">Map rotation (counter-clockwise degrees). Your yaw for heading-up, 0 for north-up.</param>
     /// <param name="scale">Screen pixels per metre.</param>
-    internal void Draw(LevelMap map, Vector2 centre, float rotDeg, float scale, Vector3 selfPos, float selfYaw, List<Marker> markers)
+    /// <param name="addons">Markers from addon plugins (RoomMapApi).</param>
+    /// <param name="isMini">True for the corner minimap, false for the full map.</param>
+    internal void Draw(LevelMap map, Vector2 centre, float rotDeg, float scale, Vector3 selfPos, float selfYaw, List<Marker> markers,
+        List<MapMarker> addons, bool isMini)
     {
         Icons.Ensure();
 
@@ -100,6 +103,8 @@ internal sealed class MapPanel
         float half = _size * 0.5f - 8f;
         int used = 0;
 
+        DrawAddons(ref used, addons, MarkerLayer.BelowUnits, isMini, centre, scale, cos, sin, half, rotDeg);
+
         // enemies first, then teammates, self last so it is drawn on top
         for (int pass = 0; pass < 3; pass++)
         {
@@ -112,6 +117,8 @@ internal sealed class MapPanel
             if (pass == 2)
                 Place(ref used, selfPos, MarkerKind.Self, 1f, false, centre, scale, cos, sin, half, selfYaw, rotDeg);
         }
+
+        DrawAddons(ref used, addons, MarkerLayer.AboveUnits, isMini, centre, scale, cos, sin, half, rotDeg);
 
         for (int i = used; i < _pool.Count; i++)
             if (_pool[i].gameObject.activeSelf) _pool[i].gameObject.SetActive(false);
@@ -133,6 +140,7 @@ internal sealed class MapPanel
 
         var img = Get(used++);
         var rt = img.rectTransform;
+        rt.pivot = new Vector2(0.5f, 0.5f);
         rt.anchoredPosition = new Vector2(x, y);
 
         Color col = kind switch
@@ -176,6 +184,64 @@ internal sealed class MapPanel
                 rt.sizeDelta = new Vector2(10f, 10f);
                 rt.localEulerAngles = Vector3.zero;
                 break;
+        }
+    }
+
+    private void DrawAddons(ref int used, List<MapMarker> addons, MarkerLayer layer, bool isMini,
+        Vector2 centre, float scale, float cos, float sin, float half, float rotDeg)
+    {
+        if (addons == null) return;
+        foreach (var m in addons)
+        {
+            if (m.Layer != layer || (isMini ? !m.ShowOnMinimap : !m.ShowOnFullMap)) continue;
+
+            float dx = (m.Position.x - centre.x) * scale, dy = (m.Position.z - centre.y) * scale;
+            float x = dx * cos - dy * sin;
+            float y = dx * sin + dy * cos;
+            bool off = Mathf.Abs(x) > half || Mathf.Abs(y) > half;
+            bool sized = m.SizeMetres.x > 0f && m.SizeMetres.y > 0f;
+            // world-sized shapes (cones, areas) are clipped by the panel mask rather than hidden
+            if (off && !sized && !m.EdgePointer) continue;
+
+            Image img;
+            RectTransform rt;
+            if (off && !sized)
+            {
+                float t = half / Mathf.Max(Mathf.Abs(x), Mathf.Abs(y));
+                x *= t; y *= t;
+                img = Get(used++);
+                rt = img.rectTransform;
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.anchoredPosition = new Vector2(x, y);
+                rt.sizeDelta = new Vector2(10f, 10f);
+                rt.localEulerAngles = new Vector3(0f, 0f, Mathf.Atan2(y, x) * Mathf.Rad2Deg - 90f);
+                img.sprite = Icons.Triangle;
+                img.color = m.Color;
+                continue;
+            }
+
+            if (m.Ping >= 0f && m.Ping < 1f)
+            {
+                var ping = Get(used++);
+                var prt = ping.rectTransform;
+                prt.pivot = new Vector2(0.5f, 0.5f);
+                prt.anchoredPosition = new Vector2(x, y);
+                float sz = 12f + 34f * m.Ping;
+                prt.sizeDelta = new Vector2(sz, sz);
+                prt.localEulerAngles = Vector3.zero;
+                ping.sprite = Icons.Ring;
+                var pc = m.Color; pc.a *= (1f - m.Ping) * 0.9f;
+                ping.color = pc;
+            }
+
+            img = Get(used++);
+            rt = img.rectTransform;
+            rt.pivot = m.Pivot;
+            rt.anchoredPosition = new Vector2(x, y);
+            rt.sizeDelta = sized ? m.SizeMetres * scale : m.SizePixels;
+            rt.localEulerAngles = new Vector3(0f, 0f, m.Rotate ? rotDeg - m.Yaw : 0f);
+            img.sprite = m.Sprite;
+            img.color = m.Color;
         }
     }
 
