@@ -13,12 +13,13 @@ namespace InvokyrTreasureMap;
 
 /// <summary>
 /// Treasure pings (addon for Invokyr Room Map). Treasure is only put on the map once someone has actually seen it: it must be in
-/// your camera view (or in front of a teammate), within sight distance, with nothing solid in between.
-/// The marker then stays at the spot it was last seen, so you can find things you left behind.
+/// your view cone from Room Map (field of view, sight range, not behind a wall), or in front of a teammate
+/// with no wall in between. The marker then stays at the spot it was last seen, so you can find things you left behind.
 ///
 /// Tracked: treasure dice (WanderingDiceEntity), loose items whose class is listed in
 /// TreasureItemTypes, and unopened dice boxes. A marker goes away when the treasure is picked up,
 /// the box is opened, the object is destroyed, or someone looks at the remembered spot and it is gone.
+/// Anything a player has picked up is never pinged again, wherever it is dropped.
 /// </summary>
 internal sealed class TreasureTracker
 {
@@ -41,19 +42,15 @@ internal sealed class TreasureTracker
 
     private const float PingSeconds = 1.6f;
     private static readonly Color Gold = new(1f, 0.80f, 0.22f);
-    private static readonly Color ConeColor = new(0.30f, 0.80f, 0.90f);
 
     private readonly Dictionary<IntPtr, Spot> _spots = new();
     private readonly HashSet<string> _loggedTypes = new();
     private readonly Dictionary<string, bool> _typeIsTreasure = new();
     private readonly List<IntPtr> _remove = new();
+    private readonly HashSet<IntPtr> _taken = new();   // picked up by a player at some point
     private readonly List<Viewer> _viewers = new();
     private float _nextRefresh, _nextSight, _nextDebug;
 
-    private readonly MapMarker _cone = new()
-    {
-        Pivot = new Vector2(0.5f, 0f), Rotate = true, Color = ConeColor, Layer = MarkerLayer.BelowUnits,
-    };
     internal int KnownCount { get; private set; }
 
     private struct Viewer
@@ -61,12 +58,13 @@ internal sealed class TreasureTracker
         public Vector3 Eye;
         public Vector3 Forward;
         public Transform Root;     // the viewer's own colliders never block their sight
-        public Camera Cam;         // set for you: exact view frustum; null for teammates: flat cone
+        public bool Self;          // you: Room Map's view cone decides; teammates: flat cone + wall check
     }
 
     internal void Clear()
     {
         _spots.Clear();
+        _taken.Clear();
         KnownCount = 0;
     }
 
@@ -91,23 +89,13 @@ internal sealed class TreasureTracker
         }
     }
 
-    /// <summary>Marker source for RoomMap: the view cone plus every remembered treasure.</summary>
-    internal void Fill(List<MapMarker> into, Vector3 selfPos, float selfYaw, float coneAngle)
+    /// <summary>Marker source for RoomMap: every remembered treasure.</summary>
+    internal void Fill(List<MapMarker> into)
     {
+        if (!Cfg.Enabled.Value) return;
         Sprites.Ensure();
         float now = Time.time;
 
-        if (Cfg.ShowViewCone.Value)
-        {
-            float len = Mathf.Max(2f, Cfg.SightDistance.Value);
-            _cone.Sprite = Sprites.Cone(coneAngle);
-            _cone.Position = selfPos;
-            _cone.Yaw = selfYaw;
-            _cone.SizeMetres = new Vector2(len * 2f, len);
-            into.Add(_cone);
-        }
-
-        if (!Cfg.Enabled.Value) return;
         foreach (var s in _spots.Values)
         {
             if (!s.Present || !s.Known) continue;
@@ -142,10 +130,12 @@ internal sealed class TreasureTracker
                     if (!Alive(m)) continue;
                     var dice = m.TryCast<WanderingDiceEntity>();
                     if (dice == null) continue;
+                    if (_taken.Contains(dice.Pointer)) continue;
                     bool carried = false, gone = false;
                     try { carried = dice.grabber != null; } catch { }
                     try { gone = dice.isDespawned; } catch { }
-                    if (carried || gone || !Active(dice)) continue;
+                    if (carried) { _taken.Add(dice.Pointer); continue; }
+                    if (gone || !Active(dice)) continue;
                     Touch(dice, Kind.Dice, "WanderingDiceEntity");
                 }
         }
@@ -158,8 +148,9 @@ internal sealed class TreasureTracker
             {
                 foreach (var item in UnityEngine.Object.FindObjectsOfType<Item>())
                 {
-                    if (!Alive(item) || !Active(item)) continue;
-                    try { if (item.ItemOwner != null) continue; } catch { continue; }
+                    if (!Alive(item) || _taken.Contains(item.Pointer)) continue;
+                    if (Held(item)) { _taken.Add(item.Pointer); continue; }
+                    if (!Active(item)) continue;
                     try { if (item.GetComponentInParent<MonsterEntity>() != null) continue; } catch { } // the dice's own grab tool
                     string type = TypeName(item);
                     if (!IsTreasureType(item, type)) continue;
@@ -205,10 +196,20 @@ internal sealed class TreasureTracker
         s.Present = true;
     }
 
-    /// <summary>Matches the item's class or any of its base classes against TreasureItemTypes.</summary>
+    /// <summary>In a player's hands or inventory.</summary>
+    private static bool Held(Item item)
+    {
+        try { if (item.ItemOwner != null) return true; } catch { return true; }
+        try { return item.GetComponentInParent<PlayerEntity>() != null; } catch { return false; }
+    }
+
+    /// <summary>
+    /// Matches the item's class or any of its base classes against TreasureItemTypes. A class in
+    /// NotTreasureTypes, checked from the most specific class down, wins over a listed base class.
+    /// </summary>
     private bool IsTreasureType(Item item, string type)
     {
-        string key = Cfg.ItemTypes.Value + "|" + type;
+        string key = Cfg.ItemTypes.Value + "|" + Cfg.NotTreasureTypes.Value + "|" + type;
         if (_typeIsTreasure.TryGetValue(key, out bool yes)) return yes;
 
         yes = false;
@@ -219,6 +220,7 @@ internal sealed class TreasureTracker
             for (int depth = 0; t != null && depth < 12; depth++, t = t.BaseType)
             {
                 chain.Add(t.Name);
+                if (Cfg.IsNotTreasure(t.Name)) break;
                 if (Cfg.IsTreasureItem(t.Name)) { yes = true; break; }
             }
         }
@@ -239,11 +241,7 @@ internal sealed class TreasureTracker
     private void Look(PlayerEntity me, IReadOnlyCollection<PlayerEntity> mates, float now)
     {
         _viewers.Clear();
-        var cam = Camera.main;
-        Transform meRoot = null;
-        try { meRoot = me.transform; } catch { }
-        if (cam != null)
-            _viewers.Add(new Viewer { Eye = cam.transform.position, Forward = cam.transform.forward, Root = meRoot, Cam = cam });
+        _viewers.Add(new Viewer { Self = true });
 
         if (Cfg.FromTeammates.Value && mates != null)
         {
@@ -258,10 +256,18 @@ internal sealed class TreasureTracker
             }
         }
 
-        float maxDist = Mathf.Max(2f, Cfg.SightDistance.Value);
+        float maxDist = Mathf.Max(2f, RoomMapApi.SightRange);
         foreach (var s in _spots.Values)
         {
             s.SeenNow = false;
+            if (!s.Present) continue;
+            if (s.Kind == Kind.Item && s.Obj is Item it && Alive(it) && Held(it))
+            {
+                // picked up since the last refresh: drop the marker right away
+                _taken.Add(s.Obj.Pointer);
+                s.Present = false;
+                continue;
+            }
             Vector3 target;
             try { target = TargetPoint(s); } catch { continue; }
 
@@ -303,47 +309,18 @@ internal sealed class TreasureTracker
 
     private static bool CanSee(Viewer v, Vector3 target, Transform targetRoot, float maxDist)
     {
+        if (v.Self) return RoomMapApi.InSight(target);
+
         Vector3 d = target - v.Eye;
         float dist = d.magnitude;
         if (dist > maxDist) return false;
         if (dist < 0.05f) return true;
 
-        if (v.Cam != null)
-        {
-            Vector3 vp = v.Cam.WorldToViewportPoint(target);
-            if (vp.z <= 0f || vp.x < 0f || vp.x > 1f || vp.y < 0f || vp.y > 1f) return false;
-        }
-        else
-        {
-            // teammates: flat 110 degree cone in front of their body
-            var f = new Vector2(v.Forward.x, v.Forward.z);
-            var to = new Vector2(d.x, d.z);
-            if (f.sqrMagnitude > 1e-4f && to.sqrMagnitude > 1e-4f && Vector2.Angle(f, to) > 55f) return false;
-        }
-
-        RaycastHit[] hits;
-        try { hits = Physics.RaycastAll(v.Eye, d / dist, dist, -1, QueryTriggerInteraction.Ignore); }
-        catch { return true; }
-        if (hits == null) return true;
-
-        foreach (var h in hits)
-        {
-            Transform t;
-            try { t = h.collider != null ? h.collider.transform : null; } catch { continue; }
-            if (t == null) continue;
-            if (v.Root != null && t.IsChildOf(v.Root)) continue;              // own body / held item
-            if (targetRoot != null && t.IsChildOf(targetRoot)) continue;      // the treasure itself
-            if (h.distance >= dist - 0.3f) continue;                          // touching the target
-            if (IsCharacter(t)) continue;                                     // people and monsters do not hide loot
-            return false;
-        }
-        return true;
-    }
-
-    private static bool IsCharacter(Transform t)
-    {
-        try { return t.GetComponentInParent<PlayerEntity>() != null || t.GetComponentInParent<MonsterEntity>() != null; }
-        catch { return false; }
+        // teammates: flat 110 degree cone in front of their body, walls block (furniture doesn't)
+        var f = new Vector2(v.Forward.x, v.Forward.z);
+        var to = new Vector2(d.x, d.z);
+        if (f.sqrMagnitude > 1e-4f && to.sqrMagnitude > 1e-4f && Vector2.Angle(f, to) > 55f) return false;
+        return RoomMapApi.LineOfSight(v.Eye, target, v.Root, targetRoot);
     }
 
     // ---------- helpers ----------

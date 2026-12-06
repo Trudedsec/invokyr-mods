@@ -9,12 +9,12 @@ namespace InvokyrTreasureMap;
 
 /// <summary>Addon for Invokyr Room Map: pings treasure on its map once someone has seen it.</summary>
 [BepInPlugin(Guid, Name, Version)]
-[BepInDependency(RoomMapApi.PluginGuid, "0.2.0")] // RoomMapApi first shipped in Room Map 0.2.0
+[BepInDependency(RoomMapApi.PluginGuid, "0.3.0")] // uses Room Map's vision (0.3.0)
 public class Plugin : BasePlugin
 {
     public const string Guid = "local.invokyr.treasuremap";
     public const string Name = "Invokyr Treasure Map";
-    public const string Version = "0.1.0";
+    public const string Version = "0.2.0";
 
     internal static ManualLogSource L;
 

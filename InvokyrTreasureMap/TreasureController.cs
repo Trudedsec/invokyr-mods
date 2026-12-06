@@ -19,8 +19,6 @@ public class TreasureController : MonoBehaviour
 
     private static readonly TreasureTracker Tracker = new();
     private static readonly List<PlayerEntity> Mates = new();
-    private static Vector3 _selfPos;
-    private static float _selfYaw, _coneAngle = 90f;
     private static bool _active;
 
     private int _sceneHandle = int.MinValue;
@@ -33,7 +31,7 @@ public class TreasureController : MonoBehaviour
 
     private static void Fill(List<MapMarker> into)
     {
-        if (_active) Tracker.Fill(into, _selfPos, _selfYaw, _coneAngle);
+        if (_active) Tracker.Fill(into);
     }
 
     private void Update()
@@ -60,17 +58,6 @@ public class TreasureController : MonoBehaviour
         try { me = EntityManager.Me; } catch { }
         _active = me != null && InGameplay();
         if (!_active) return;
-
-        var cam = Camera.main;
-        _selfPos = me.transform.position;
-        Vector3 f = cam != null ? cam.transform.forward : me.transform.forward;
-        if (f.x * f.x + f.z * f.z > 1e-6f) _selfYaw = Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg;
-        if (cam != null)
-        {
-            // Camera.fieldOfView is vertical; the cone shows the horizontal one
-            float v = cam.fieldOfView * Mathf.Deg2Rad;
-            _coneAngle = 2f * Mathf.Atan(Mathf.Tan(v * 0.5f) * cam.aspect) * Mathf.Rad2Deg;
-        }
 
         if (Time.unscaledTime >= _nextMates)
         {

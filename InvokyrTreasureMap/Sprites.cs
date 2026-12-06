@@ -19,38 +19,6 @@ internal static class Sprites
             && (!InRoundRect(x, y, n, 8f, 2f) || Mathf.Abs(y - n * 0.64f) < 3f), new Vector2(0.5f, 0.5f));
     }
 
-    private static Sprite _cone;
-    private static float _coneAngle = -1f;
-
-    /// <summary>
-    /// View cone fan pointing up with its tip at the bottom centre (pivot 0.5, 0). Twice as wide as
-    /// tall; the fan's radius is the full height. Rebuilt when the angle changes by 2 degrees or more.
-    /// </summary>
-    internal static Sprite Cone(float angleDeg)
-    {
-        angleDeg = Mathf.Clamp(angleDeg, 10f, 170f);
-        if (_cone != null && Mathf.Abs(angleDeg - _coneAngle) < 2f) return _cone;
-        if (_cone != null) { try { UnityEngine.Object.Destroy(_cone.texture); UnityEngine.Object.Destroy(_cone); } catch { } }
-        _coneAngle = angleDeg;
-
-        const int h = 128;
-        float half = angleDeg * 0.5f * Mathf.Deg2Rad;
-        _cone = MakeAlpha(h * 2, h, (x, y) =>
-        {
-            float dx = x - h, dy = y;
-            float d = Mathf.Sqrt(dx * dx + dy * dy);
-            float ang = Mathf.Atan2(Mathf.Abs(dx), dy); // 0 = straight up
-            if (d > h || ang > half) return 0f;
-            float a = Mathf.Lerp(0.42f, 0.10f, d / h);             // brighter near you, fading out
-            float rim = h - d;                                     // outer arc line
-            if (rim < 2.5f) a = Mathf.Max(a, 0.85f * (rim / 2.5f + 0.2f));
-            float side = (half - ang) * d;                         // soft side edges
-            if (side < 1.5f) a *= Mathf.Clamp01(side / 1.5f);
-            return a;
-        }, new Vector2(0.5f, 0f));
-        return _cone;
-    }
-
     private static bool InRoundRect(float x, float y, int n, float inset, float radius)
     {
         float lo = inset, hi = n - inset;
