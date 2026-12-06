@@ -18,10 +18,9 @@ internal struct Marker
 }
 
 /// <summary>
-/// Hearing-based enemy tracking:
-///  - an enemy within N rooms of you (N = 2 walking, 1 sprinting) is tracked live;
-///  - once it leaves that range it stays at its last known spot and fades out over ForgetSeconds.
-/// Teammates are always tracked.
+/// Enemy tracking. Depending on EnemyReveal an enemy is shown while it is in your view cone (Vision),
+/// within hearing range (N rooms away, fewer while sprinting), or either. Once it drops out it stays
+/// at its last known spot and fades out over ForgetSeconds. Teammates are always tracked.
 /// </summary>
 internal sealed class Tracker
 {
@@ -111,7 +110,9 @@ internal sealed class Tracker
                     int room = map.RoomAt(pos, t.Monster);
                     int d = map.RoomDistance(myRoom, room);
                     t.LastDistance = d;
-                    bool heard = d >= 0 && d <= range;
+                    var mode = Cfg.EnemyReveal.Value;
+                    bool heard = mode != RevealMode.Sight && d >= 0 && d <= range;
+                    if (!heard && mode != RevealMode.Hearing) heard = Vision.InSight(pos + Vector3.up * 0.8f);
                     if (t.Mimic && Cfg.MimicAlwaysVisible.Value) heard = true;
 
                     if (heard)

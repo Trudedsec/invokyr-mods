@@ -46,8 +46,8 @@ public sealed class MapMarker
 /// <summary>
 /// Extension point for addon plugins. Register a source once (e.g. in your plugin's Load); RoomMap calls
 /// it every frame while a map is shown and draws the markers it adds. Add
-/// <c>[BepInDependency(RoomMapApi.PluginGuid, "0.2.0")]</c> to your plugin so it loads after RoomMap
-/// (0.2.0 is the first version with this API).
+/// <c>[BepInDependency(RoomMapApi.PluginGuid, "0.3.0")]</c> to your plugin so it loads after RoomMap
+/// (markers since 0.2.0, the vision calls since 0.3.0).
 /// </summary>
 public static class RoomMapApi
 {
@@ -79,6 +79,24 @@ public static class RoomMapApi
 
     /// <summary>True while the corner minimap or the full map is on screen.</summary>
     public static bool MapVisible { get; internal set; }
+
+    // ---------- vision (0.3.0) ----------
+
+    /// <summary>How far the local player can see, in metres (the SightRange setting).</summary>
+    public static float SightRange => Vision.Range;
+
+    /// <summary>
+    /// True if the point is in the local player's view cone: within SightRange and the camera's field of
+    /// view, on the same floor, and not behind a wall. This is the cone drawn on the map.
+    /// </summary>
+    public static bool InSight(Vector3 worldPoint) => Vision.InSight(worldPoint);
+
+    /// <summary>True if no wall stands between the two points. Colliders under the two roots are skipped.</summary>
+    public static bool LineOfSight(Vector3 from, Vector3 to, Transform ignoreFrom = null, Transform ignoreTo = null)
+        => Vision.LineOfSight(from, to, ignoreFrom, ignoreTo);
+
+    /// <summary>True if the collider counts as a wall for sight (tall, wide, solid; not furniture, loose objects or characters).</summary>
+    public static bool IsWall(Collider collider) => Vision.IsWall(collider, null);
 
     internal static List<MapMarker> Collect()
     {

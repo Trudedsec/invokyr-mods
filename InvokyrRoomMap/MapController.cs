@@ -3,6 +3,7 @@ using _200_Dev.Entities;
 using _200_Dev.UI.StartMenu;
 using Entities.Player;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 
 namespace InvokyrRoomMap;
@@ -21,6 +22,19 @@ public class MapController : MonoBehaviour
     private float _nextLevelCheck;
     private int _lastMyRoom = -1;
     private float _nextErrorLog;
+
+    // board events that hide the map (find-your-way-back objectives)
+    private float _nextEventCheck;
+    private bool _eventHidesMap;
+    private string _lastEvent = "";
+
+    // minimap layout editor
+    private bool _editing, _dragging;
+    private Vector2 _dragOffset;
+    private Vector2? _editCentre;
+    private CursorLockMode _prevLock;
+    private bool _prevVisible;
+    private GUIStyle _hintStyle;
 
     private void Update()
     {
@@ -46,8 +60,9 @@ public class MapController : MonoBehaviour
         try { me = EntityManager.Me; } catch { }
 
         RoomMapApi.MapVisible = false;
-        if (!InGameplay() || me == null)
+        if (me == null || InMainMenu() || (Paused() && !_editing) || EventHidesMap())
         {
+            StopEditing();
             HideAll();
             return;
         }
@@ -68,6 +83,7 @@ public class MapController : MonoBehaviour
 
         Vector3 mePos = me.transform.position;
         float yaw = CameraYaw(me);
+        Vision.Update(me, mePos);
 
         int myRoom = _map.RoomAt(mePos, me);
         if (myRoom >= 0) _lastMyRoom = myRoom;
@@ -87,9 +103,12 @@ public class MapController : MonoBehaviour
         if (Hotkey.Pressed(Cfg.ZoomInKey.Value)) Cfg.MiniZoom.Value = Mathf.Clamp(Cfg.MiniZoom.Value * 1.2f, 1.5f, 25f);
         if (Hotkey.Pressed(Cfg.ZoomOutKey.Value)) Cfg.MiniZoom.Value = Mathf.Clamp(Cfg.MiniZoom.Value / 1.2f, 1.5f, 25f);
 
+        if (Hotkey.Pressed(Cfg.LayoutKey.Value)) { if (_editing) StopEditing(); else StartEditing(); }
+        if (_editing) EditLayout();
+
         float opacity = Cfg.Opacity.Value;
-        bool big = Hotkey.Held(Cfg.BigMapKey.Value);
-        if (!big && !Cfg.MiniEnabled.Value)
+        bool big = Hotkey.Held(Cfg.BigMapKey.Value) && !_editing;
+        if (!big && !Cfg.MiniEnabled.Value && !_editing)
         {
             _mini.SetVisible(false);
             _big.SetVisible(false);
@@ -118,18 +137,179 @@ public class MapController : MonoBehaviour
         else
         {
             _big.SetVisible(false);
-            if (!Cfg.MiniEnabled.Value)
-            {
-                _mini.SetVisible(false);
-                return;
-            }
             _mini.SetVisible(true);
-            float size = Mathf.Clamp(Cfg.MiniSize.Value, 120f, 700f);
-            const float margin = 14f;
-            _mini.Layout(new Vector2(Screen.width - margin - size * 0.5f, Screen.height - margin - size * 0.5f), size, opacity);
+            float size = MiniSize();
+            _mini.Layout(MiniCentre(size), size, _editing ? 1f : opacity, _editing);
             float rot = Cfg.RotateWithPlayer.Value ? yaw : 0f;
             _mini.Draw(_map, new Vector2(mePos.x, mePos.z), rot, Cfg.MiniZoom.Value, mePos, yaw, _tracker.Markers, addons, isMini: true);
         }
+    }
+
+    // ---------- minimap placement ----------
+
+    private static float MiniSize() => Mathf.Clamp(Cfg.MiniSize.Value, 120f, 700f);
+
+    private Vector2 MiniCentre(float size)
+    {
+        Vector2 c;
+        if (_editCentre.HasValue) c = _editCentre.Value;
+        else if (Cfg.MiniX.Value < 0f || Cfg.MiniY.Value < 0f)
+        {
+            const float margin = 14f;
+            c = new Vector2(Screen.width - margin - size * 0.5f, Screen.height - margin - size * 0.5f);
+        }
+        else c = new Vector2(Cfg.MiniX.Value * Screen.width, Cfg.MiniY.Value * Screen.height);
+        return ClampOnScreen(c, size);
+    }
+
+    private static Vector2 ClampOnScreen(Vector2 c, float size)
+    {
+        float h = size * 0.5f;
+        return new Vector2(Mathf.Clamp(c.x, h, Mathf.Max(h, Screen.width - h)), Mathf.Clamp(c.y, h, Mathf.Max(h, Screen.height - h)));
+    }
+
+    private void StartEditing()
+    {
+        _editing = true;
+        _dragging = false;
+        _editCentre = null;
+        _prevLock = Cursor.lockState;
+        _prevVisible = Cursor.visible;
+        Plugin.L.LogInfo("Minimap layout: drag to move, scroll to resize, Backspace to reset, " + Cfg.LayoutKey.Value + " to save.");
+    }
+
+    private void StopEditing()
+    {
+        if (!_editing) return;
+        _editing = false;
+        _dragging = false;
+        if (_editCentre.HasValue && Screen.width > 0 && Screen.height > 0)
+        {
+            Cfg.MiniX.Value = _editCentre.Value.x / Screen.width;
+            Cfg.MiniY.Value = _editCentre.Value.y / Screen.height;
+        }
+        _editCentre = null;
+        Cursor.lockState = _prevLock;
+        Cursor.visible = _prevVisible;
+    }
+
+    private void EditLayout()
+    {
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+
+        if (Hotkey.Pressed("Backspace"))
+        {
+            Cfg.MiniX.Value = -1f;
+            Cfg.MiniY.Value = -1f;
+            Cfg.MiniSize.Value = 260f;
+            _editCentre = null;
+            _dragging = false;
+            return;
+        }
+
+        if (!ReadMouse(out var mouse, out bool down, out bool held, out float scroll)) return;
+        float size = MiniSize();
+        var centre = MiniCentre(size);
+
+        if (scroll != 0f)
+        {
+            Cfg.MiniSize.Value = Mathf.Clamp(size * (scroll > 0f ? 1.08f : 1f / 1.08f), 120f, 700f);
+            _editCentre = centre;
+        }
+        if (down && _mini != null && _mini.ScreenRect.Contains(mouse))
+        {
+            _dragging = true;
+            _dragOffset = centre - mouse;
+        }
+        if (_dragging && held) _editCentre = ClampOnScreen(mouse + _dragOffset, MiniSize());
+        else _dragging = false;
+    }
+
+    private static bool ReadMouse(out Vector2 pos, out bool down, out bool held, out float scroll)
+    {
+        pos = default; down = held = false; scroll = 0f;
+        try
+        {
+            var m = Mouse.current;
+            if (m != null)
+            {
+                pos = m.position.ReadValue();
+                down = m.leftButton.wasPressedThisFrame;
+                held = m.leftButton.isPressed;
+                scroll = m.scroll.ReadValue().y;
+                return true;
+            }
+        }
+        catch { }
+        try
+        {
+            pos = Input.mousePosition;
+            down = Input.GetMouseButtonDown(0);
+            held = Input.GetMouseButton(0);
+            scroll = Input.mouseScrollDelta.y;
+            return true;
+        }
+        catch { return false; }
+    }
+
+    private void OnGUI()
+    {
+        if (!_editing) return;
+        try
+        {
+            Cursor.lockState = CursorLockMode.None; // the game re-locks it every frame
+            Cursor.visible = true;
+            if (_hintStyle == null)
+            {
+                _hintStyle = new GUIStyle { fontSize = 16, alignment = TextAnchor.MiddleCenter };
+                _hintStyle.normal.textColor = Color.white;
+            }
+            const float w = 560f, h = 34f;
+            var r = new Rect((Screen.width - w) * 0.5f, 40f, w, h);
+            GUI.Box(r, GUIContent.none);
+            GUI.Box(r, GUIContent.none); // twice for a darker backdrop
+            GUI.Label(r,
+                $"Minimap: drag to move · scroll to resize · Backspace to reset · {Cfg.LayoutKey.Value} to save", _hintStyle);
+        }
+        catch { }
+    }
+
+    // ---------- board events ----------
+
+    private bool EventHidesMap()
+    {
+        float now = Time.unscaledTime;
+        if (now < _nextEventCheck) return _eventHidesMap;
+        _nextEventCheck = now + 0.5f;
+
+        string name = "";
+        var objective = GameEventData.EGameEventObjectiveType.None;
+        try
+        {
+            var gem = GameEventManager.Instance;
+            if (gem != null)
+            {
+                var ev = gem.CurrentGameEventData;
+                if (ev != null)
+                {
+                    try { name = ev.GetIl2CppType().Name; } catch { }
+                    objective = gem.CurrentGameEventObjectiveType;
+                }
+            }
+        }
+        catch { }
+
+        bool hide = (Cfg.HideOnWayOut.Value && objective == GameEventData.EGameEventObjectiveType.WayOut)
+                    || (name.Length > 0 && Cfg.IsHiddenEvent(name));
+        string key = name + "|" + objective;
+        if (key != _lastEvent)
+        {
+            _lastEvent = key;
+            if (name.Length > 0) Plugin.L.LogInfo($"Board event: {name} (objective {objective}){(hide ? "  - map hidden" : "")}");
+        }
+        _eventHidesMap = hide;
+        return hide;
     }
 
     private static float CameraYaw(PlayerEntity me)
@@ -151,22 +331,26 @@ public class MapController : MonoBehaviour
         {
             _map.Clear();
             _tracker.Clear();
+            Vision.Clear();
             _lastMyRoom = -1;
             _nextLevelCheck = 0f;
         }
         _sceneHandle = h;
     }
 
-    private static bool InGameplay()
+    private static bool InMainMenu()
     {
-        try { if (MenuManager.IsInMainMenu) return false; } catch { }
+        try { return MenuManager.IsInMainMenu; } catch { return false; }
+    }
+
+    private static bool Paused()
+    {
         try
         {
             var mm = MenuManager.Instance;
-            if (mm != null && mm.PauseMenusHandler != null && mm.PauseMenusHandler.IsPaused) return false;
+            return mm != null && mm.PauseMenusHandler != null && mm.PauseMenusHandler.IsPaused;
         }
-        catch { }
-        return true;
+        catch { return false; }
     }
 
     private void EnsureUi()

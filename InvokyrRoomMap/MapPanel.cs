@@ -14,11 +14,16 @@ internal sealed class MapPanel
     private static readonly Color MateColor = new(0.35f, 0.86f, 0.47f);
     private static readonly Color EnemyColor = new(0.92f, 0.27f, 0.27f);
     private static readonly Color MimicColor = new(0.86f, 0.31f, 1f);
+    private static readonly Color ConeColor = new(0.30f, 0.80f, 0.90f);
+    private static readonly Color FrameColor = new(1f, 1f, 1f, 0.28f);
+    private static readonly Color EditFrameColor = new(1f, 0.80f, 0.22f, 1f);
 
     private readonly GameObject _go;
     private readonly RectTransform _frame;
     private readonly RectTransform _rotor;
     private readonly RawImage _map;
+    private readonly RawImage _cone;
+    private readonly Image _frameImg;
     private readonly RectTransform _overlay;
     private readonly CanvasGroup _group;
     private readonly List<Image> _pool = new();
@@ -34,9 +39,9 @@ internal sealed class MapPanel
         _group = _go.AddComponent<CanvasGroup>();
         _group.interactable = false;
         _group.blocksRaycasts = false;
-        var frameImg = _go.AddComponent<Image>();
-        frameImg.color = new Color(1f, 1f, 1f, 0.28f);
-        frameImg.raycastTarget = false;
+        _frameImg = _go.AddComponent<Image>();
+        _frameImg.color = FrameColor;
+        _frameImg.raycastTarget = false;
 
         var inner = NewRect("inner", _frame);
         inner.anchorMin = Vector2.zero; inner.anchorMax = Vector2.one;
@@ -56,6 +61,14 @@ internal sealed class MapPanel
         _map = mapRt.gameObject.AddComponent<RawImage>();
         _map.raycastTarget = false;
 
+        // view cone, part of the map layer (rotates with it, under every marker)
+        var coneRt = NewRect("cone", _rotor);
+        coneRt.anchorMin = coneRt.anchorMax = new Vector2(0.5f, 0.5f);
+        coneRt.pivot = new Vector2(0.5f, 0f);
+        _cone = coneRt.gameObject.AddComponent<RawImage>();
+        _cone.raycastTarget = false;
+        _cone.color = ConeColor;
+
         _overlay = NewRect("overlay", inner);
         _overlay.anchorMin = _overlay.anchorMax = new Vector2(0.5f, 0.5f);
         _overlay.sizeDelta = Vector2.zero;
@@ -73,9 +86,13 @@ internal sealed class MapPanel
         if (_go.activeSelf != v) _go.SetActive(v);
     }
 
+    /// <summary>Screen rectangle of the panel (pixels from bottom-left).</summary>
+    internal Rect ScreenRect => new(_frame.anchoredPosition - _frame.sizeDelta * 0.5f, _frame.sizeDelta);
+
     /// <summary>Place the panel; centre is in screen pixels from bottom-left.</summary>
-    internal void Layout(Vector2 centre, float size, float opacity)
+    internal void Layout(Vector2 centre, float size, float opacity, bool editing = false)
     {
+        _frameImg.color = editing ? EditFrameColor : FrameColor;
         _size = size;
         _frame.anchoredPosition = centre;
         _frame.sizeDelta = new Vector2(size, size);
@@ -97,6 +114,17 @@ internal sealed class MapPanel
         mrt.sizeDelta = new Vector2(map.W * map.Mpp * scale, map.H * map.Mpp * scale);
         mrt.anchoredPosition = new Vector2((map.MinX - centre.x) * scale, (map.MinZ - centre.y) * scale);
         _rotor.localEulerAngles = new Vector3(0f, 0f, rotDeg);
+
+        bool cone = Cfg.ShowViewCone.Value && Vision.Valid && Vision.ConeTex != null;
+        if (_cone.gameObject.activeSelf != cone) _cone.gameObject.SetActive(cone);
+        if (cone)
+        {
+            var crt = _cone.rectTransform;
+            _cone.texture = Vision.ConeTex;
+            crt.sizeDelta = new Vector2(Vision.Range * 2f * scale, Vision.Range * scale);
+            crt.anchoredPosition = new Vector2((Vision.Eye.x - centre.x) * scale, (Vision.Eye.z - centre.y) * scale);
+            crt.localEulerAngles = new Vector3(0f, 0f, -Vision.Yaw);
+        }
 
         float rad = rotDeg * Mathf.Deg2Rad;
         float cos = Mathf.Cos(rad), sin = Mathf.Sin(rad);
