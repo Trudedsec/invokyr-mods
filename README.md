@@ -5,10 +5,12 @@ BepInEx mods for Invokyr.
 | Mod | Version | Description | Download |
 | --- | --- | --- | --- |
 | [Team Upgrades](TeamUpgrades/) | 2.0.0 | Upgrades bought by one player are shared with the team. Host only. | [TeamUpgrades.zip](https://github.com/Trudedsec/invokyr-mods/releases/latest/download/TeamUpgrades.zip) |
-| [Room Map](InvokyrRoomMap/) | 0.2.0 | Minimap and full map. Rooms show up as you explore, and enemies show when you can hear them. | [InvokyrRoomMap.zip](https://github.com/Trudedsec/invokyr-mods/releases/latest/download/InvokyrRoomMap.zip) |
-| [Treasure Map](InvokyrTreasureMap/) | 0.1.0 | Optional add-on for Room Map. Treasure you spot gets marked on the map. | [InvokyrTreasureMap.zip](https://github.com/Trudedsec/invokyr-mods/releases/latest/download/InvokyrTreasureMap.zip) |
+| [Room Map](InvokyrRoomMap/) | 0.3.0 | Minimap and full map. Rooms show up as you explore, and enemies show when they're in your view. | [InvokyrRoomMap.zip](https://github.com/Trudedsec/invokyr-mods/releases/latest/download/InvokyrRoomMap.zip) |
+| [Treasure Map](InvokyrTreasureMap/) | 0.2.0 | Optional add-on for Room Map. Treasure you spot gets marked on the map. | [InvokyrTreasureMap.zip](https://github.com/Trudedsec/invokyr-mods/releases/latest/download/InvokyrTreasureMap.zip) |
 
 Treasure Map is a separate download. Room Map works fine without it. Install it only if you want treasure on your map.
+
+Coming next: a true top-down map, as a separate add-on for Room Map. See the [roadmap](ROADMAP.md).
 
 ## Installing
 
